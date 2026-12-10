@@ -1,0 +1,9 @@
+Package: local.liquidcc.demo
+Name: LiquidCC Material Demo
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: Local material test only; no Control Center injection
+Maintainer: LiquidCC Developer
+Author: LiquidCC Developer
+Section: Development
+Depends: firmware (>= 18.0)

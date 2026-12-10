@@ -1,0 +1,128 @@
+name: Build LiquidCC (macOS)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Build target"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - native-sileo
+          - demo-app
+
+jobs:
+  checks:
+    name: Syntax & patch checks (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run local checks
+        run: bash scripts/check.sh
+
+      - name: Verify Native/LiquidCC.patch applies cleanly
+        run: bash Native/build-sileo.sh --prepare-only
+
+  build-native-sileo:
+    name: Build experimental Sileo DEB (macOS)
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target == 'all' || github.event.inputs.target == 'native-sileo'
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Theos (roothide/theos for LiquidAss deps)
+        uses: actions/checkout@v4
+        with:
+          repository: roothide/theos
+          path: theos
+          submodules: recursive
+
+      - name: Cache Theos SDKs (16.5)
+        id: cache-sdks
+        uses: actions/cache@v4
+        with:
+          path: theos/sdks
+          key: theos-sdks-16.5
+
+      - name: Download Theos SDKs
+        if: steps.cache-sdks.outputs.cache-hit != 'true'
+        run: |
+          curl -fLO https://github.com/theos/sdks/archive/master.zip
+          unzip -q master.zip
+          mkdir -p theos/sdks
+          mv sdks-master/*.sdk theos/sdks/
+          rm -rf master.zip sdks-master
+
+      - name: Install build tools
+        run: |
+          brew install dpkg ldid make
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Build & verify experimental rootless DEB
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          bash Native/build-sileo.sh
+          for deb in Native/packages/*.deb; do
+            echo "=== Package info: $deb ==="
+            dpkg-deb -I "$deb"
+            dpkg-deb -c "$deb"
+          done
+
+      - name: Upload experimental Sileo DEB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: liquidcc-native-sileo-rootless-deb
+          path: Native/packages/*.deb
+          if-no-files-found: error
+
+  build-demo-app:
+    name: Build LiquidCC Material Demo DEB (macOS)
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target == 'all' || github.event.inputs.target == 'demo-app'
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Theos (upstream)
+        uses: actions/checkout@v4
+        with:
+          repository: theos/theos
+          path: theos-demo
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Install build tools
+        run: |
+          brew install dpkg ldid make
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Build LiquidCCDemo rootless DEB
+        env:
+          THEOS: ${{ github.workspace }}/theos-demo
+        run: |
+          gmake clean package FINALPACKAGE=1
+          shopt -s nullglob
+          files=(packages/*.deb)
+          [[ ${#files[@]} -ge 1 ]] || { echo "No DEB produced"; exit 1; }
+          deb="${files[0]}"
+          echo "=== Package info: $deb ==="
+          dpkg-deb -I "$deb"
+          [[ "$(dpkg-deb -f "$deb" Architecture)" == "iphoneos-arm64" ]]
+          [[ "$(dpkg-deb -f "$deb" Package)" == "local.liquidcc.demo" ]]
+
+      - name: Upload LiquidCCDemo DEB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: liquidcc-demo-app-rootless-deb
+          path: packages/*.deb
+          if-no-files-found: error

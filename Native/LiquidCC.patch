@@ -1,0 +1,57 @@
+--- a/Shared/LGGlassKit.x
++++ b/Shared/LGGlassKit.x
+@@ -134,11 +134,20 @@
+ 
+ #pragma mark - registered material lifecycle
+ 
++// LiquidCC: select the same existing LiquidAss material as NanoGlass.
++// Keep the original preference owner, geometry and removal lifecycle.
++static const LGHostDefinition *LCMaterialForHost(NSString *prefix) {
++    if (!prefix.length) return NULL;
++    const char *key = [prefix isEqualToString:@"ControlCenter"] ? "TabBar" : prefix.UTF8String;
++    return LGHostDefinitionForPreferencePrefix(key);
++}
++
+ LGLiveBackdropView *LGCreateRegisteredGlass(CGRect frame,
+                                              NSString *groupName,
+                                              NSString *prefix) {
+     if (!prefix.length) return nil;
+-    NSString *filterType = LGFilterTypeForHostPrefix(prefix);
++    const LGHostDefinition *provider = LCMaterialForHost(prefix);
++    NSString *filterType = provider ? [NSString stringWithUTF8String:provider->filterType] : nil;
+     if (!filterType) {
+         LGLog(@"lifecycle rejected unknown host prefix=%@", prefix);
+         return nil;
+@@ -156,8 +165,7 @@
+                                                         CGFloat cornerRadius,
+                                                         NSString *groupName) {
+     if (!material || !associationKey || !prefix.length) return nil;
+-    const LGHostDefinition *host =
+-        LGHostDefinitionForPreferencePrefix(prefix.UTF8String);
++    const LGHostDefinition *host = LCMaterialForHost(prefix);
+     if (!host) {
+         LGLog(@"lifecycle rejected unknown host prefix=%@", prefix);
+         return nil;
+@@ -168,9 +176,22 @@
+     }
+ 
+     NSString *filterType = [NSString stringWithUTF8String:host->filterType];
++    BOOL wasHidden = material.hidden;
++    BOOL wasInstalled = LGMaterialHasGlass(material, associationKey);
+     LGInjectGlassIntoMaterialGroupType(material, associationKey, outset,
+                                        cornerRadius, groupName, filterType);
+     LGLiveBackdropView *glass = objc_getAssociatedObject(material, associationKey);
++    if ([prefix isEqualToString:@"ControlCenter"]) {
++        // The upstream helper can hide the original material even when creation fails.
++        // Attachment is necessary but does not prove that the compositor drew pixels.
++        if (!glass || !glass.lgFilterAttached || glass.layer.filters.count == 0) {
++            if (glass) LGRemoveGlassFromMaterial(material, associationKey);
++            material.hidden = wasInstalled ? NO : wasHidden;
++            return nil;
++        }
++        glass.userInteractionEnabled = NO;
++        glass.accessibilityElementsHidden = YES;
++    }
+     if (glass) lgTrackGlass(glass, prefix, material);
+     return glass;
+ }
