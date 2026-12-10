@@ -67,6 +67,17 @@ jobs:
           brew install dpkg ldid make
           echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
 
+      - name: Build & install AltList.framework into Theos
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          git clone --depth=1 https://github.com/opa334/AltList.git altlist-src
+          (cd altlist-src && gmake stage THEOS_PACKAGE_SCHEME=rootless ARCHS="arm64 arm64e" FINALPACKAGE=1)
+          mkdir -p "$THEOS/lib/iphone/rootless" "$THEOS/lib"
+          cp -R altlist-src/.theos/_/var/jb/Library/Frameworks/AltList.framework "$THEOS/lib/iphone/rootless/"
+          cp -R altlist-src/.theos/_/var/jb/Library/Frameworks/AltList.framework "$THEOS/lib/"
+          rm -rf altlist-src
+
       - name: Build & verify experimental rootless DEB
         env:
           THEOS: ${{ github.workspace }}/theos
