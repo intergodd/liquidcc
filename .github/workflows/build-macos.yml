@@ -10,12 +10,21 @@ on:
       target:
         description: "Build target"
         required: false
-        default: "all"
+        default: "native-sileo"
         type: choice
         options:
-          - all
           - native-sileo
+          - all
           - demo-app
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
 
 jobs:
   checks:
@@ -96,9 +105,48 @@ jobs:
           path: Native/packages/*.deb
           if-no-files-found: error
 
+  publish-sileo-repo:
+    name: Publish Sileo APT Repo (GitHub Pages)
+    needs: [build-native-sileo]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built Sileo DEB artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: liquidcc-native-sileo-rootless-deb
+          path: ./built-debs
+
+      - name: Generate Sileo APT repository metadata
+        run: |
+          python3 scripts/build-sileo-repo.py ./built-debs ./sileo-repo
+          ls -la ./sileo-repo ./sileo-repo/debs
+          echo "=== Release ==="
+          cat ./sileo-repo/Release
+          echo "=== Packages ==="
+          cat ./sileo-repo/Packages
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./sileo-repo
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
   build-demo-app:
     name: Build LiquidCC Material Demo DEB (macOS)
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target == 'all' || github.event.inputs.target == 'demo-app'
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.target == 'all' || github.event.inputs.target == 'demo-app')
     runs-on: macos-15
     steps:
       - name: Checkout repository
