@@ -51,7 +51,7 @@ dpkg-deb -x "$deb" inspected
 lib=inspected/var/jb/Library/MobileSubstrate/DynamicLibraries
 for name in liquidass LiquidAssBackboardd; do
   test -s "$lib/$name.dylib"
-  xcrun lipo -verify_arch arm64e "$lib/$name.dylib"
+  xcrun lipo "$lib/$name.dylib" -verify_arch arm64e
 done
 test -d inspected/var/jb/Library/PreferenceBundles/LiquidAssPrefs.bundle
 mkdir -p "$base/packages"
